@@ -1,1 +1,96 @@
-Welcome to the tools wiki!
+# noetl-tools
+
+Shared tool registry for the NoETL Rust runtime.  Hosts the concrete `Tool` implementations the [CLI][cli] and [worker][worker] dispatch through, plus the supporting auth resolver, template engine, and result envelope types.
+
+## What this crate is
+
+The **execution layer** of the Rust runtime split:
+
+- [noetl-tools][crate-tools] (this crate) — concrete tool implementations.  Each tool ships a `ToolConfig` schema, an async `execute()` method, and a `ToolResult` envelope.
+- [noetl-executor][crate-executor] — shared utilities + types the CLI and worker call into (template rendering, condition evaluation, capability validation, event envelope, tool dispatch bridge).
+- [noetl-worker][crate-worker] — NATS pull consumer.
+- [noetl (cli)][crate-cli] — local-mode runner + workspace member for `noetl-executor`.
+
+The CLI and worker both depend on `noetl-tools` directly (alongside `noetl-executor`).  The dispatch flow:
+
+```
+noetl CLI's tree walker      worker's NATS pull loop
+        │                            │
+        └─── noetl-executor ─────────┘
+                  │
+                  └─── noetl-tools::ToolRegistry
+                              │
+                              ├── RhaiTool         ┐
+                              ├── ShellTool        │
+                              ├── HttpTool         │
+                              ├── DuckdbTool       ├── concrete tool kinds
+                              ├── PostgresTool     │
+                              ├── SnowflakeTool    │
+                              ├── TransferTool     │
+                              ├── PythonTool       │
+                              └── ScriptTool       ┘
+```
+
+## Tool kinds
+
+| Tool | Source | Purpose |
+|---|---|---|
+| [`RhaiTool`][src-rhai] | `tools::rhai` | Embedded Rhai scripting; HTTP helpers, sleep, get_gcp_token, log/print/parse_json. |
+| [`ShellTool`][src-shell] | `tools::shell` | Spawn shell commands; capture stdout/stderr/exit_code. |
+| [`HttpTool`][src-http] | `tools::http` | Direct `reqwest` calls; JSON / form / binary bodies; GCP ADC bearer auth. |
+| [`DuckdbTool`][src-duckdb] | `tools::duckdb` | In-process DuckDB query execution; SELECT returns `{columns, rows, row_count}`; non-SELECT returns `{affected_rows}`. |
+| [`PostgresTool`][src-postgres] | `tools::postgres` | Connection-pooled PG; same envelope shape as DuckDB. |
+| [`SnowflakeTool`][src-snowflake] | `tools::snowflake` | Snowflake-specific connection params (account / warehouse / database / schema). |
+| [`TransferTool`][src-transfer] | `tools::transfer` | Database-to-database transfer (snowflake / postgres / http source → snowflake / postgres / duckdb target).  Modes: append / replace / upsert. |
+| [`PythonTool`][src-python] | `tools::python` | Spawn Python subprocesses (script execution). |
+| [`ScriptTool`][src-script] | `tools::script` | Generic script-as-string execution. |
+
+## Supporting modules
+
+| Module | Purpose |
+|---|---|
+| [`registry`][src-reg] | `ToolRegistry`, `Tool` trait, `ToolConfig`, `AuthConfig` + `AuthType` enum. |
+| [`context`][src-ctx] | `ExecutionContext` — per-execution variable + secret + worker-id state.  `execution_id: i64` mirrors Python `noetl.event.execution_id`. |
+| [`auth`][src-auth] | `AuthResolver` + concrete providers.  `GcpAuth` uses the `gcp_auth` crate; supports workload identity on GKE + gcloud fallback on dev hosts. |
+| [`template`][src-tmpl] | `TemplateEngine` — `{{ workload.x }}` substitution; `render_value(json, ctx)` for nested templates. |
+| [`result`][src-res] | `ToolResult` + `ToolStatus` (Success / Error / Timeout). |
+| [`error`][src-err] | `ToolError` enum covering all tool-side failures. |
+| [`arrow_codec`][src-arrow] | Apache Arrow encode/decode (R-2 data plane). |
+
+## Pages
+
+- **[Tool kinds overview](https://github.com/noetl/tools/wiki/tool-kinds-overview)** — per-tool config schema + result envelope reference.
+- **[Consumers](https://github.com/noetl/tools/wiki/consumers)** — who calls into this crate and how (CLI tree walker via `noetl-executor::tools_bridge`, worker via `noetl-executor::dispatch_via_registry`).
+
+## Versioning
+
+Currently pinned to `2.8.x` by both [noetl-executor][crate-executor] and [noetl-worker][crate-worker].  Crate-internal version (`v1.1.0` git tag) is independent of the crates.io release line.
+
+## Related
+
+- [noetl/cli wiki — executor-crate-architecture](https://github.com/noetl/cli/wiki/executor-crate-architecture) — how the CLI's bridge layer maps the YAML `Tool` enum onto this registry.
+- [noetl/worker wiki — noetl-executor-adoption](https://github.com/noetl/worker/wiki/noetl-executor-adoption) — how the worker dispatches through the registry from NATS commands.
+- [§ H.4 — data plane (Arrow + object_store)](https://noetl.dev/docs/architecture/noetl_global_hybrid_cloud_grid_distributed_architecture_blueprint#h4-data-plane)
+
+[cli]: https://github.com/noetl/cli
+[worker]: https://github.com/noetl/worker
+[crate-tools]: https://crates.io/crates/noetl-tools
+[crate-executor]: https://crates.io/crates/noetl-executor
+[crate-worker]: https://crates.io/crates/noetl-worker
+[crate-cli]: https://crates.io/crates/noetl
+[src-rhai]: https://github.com/noetl/tools/blob/main/src/tools/rhai.rs
+[src-shell]: https://github.com/noetl/tools/blob/main/src/tools/shell.rs
+[src-http]: https://github.com/noetl/tools/blob/main/src/tools/http.rs
+[src-duckdb]: https://github.com/noetl/tools/blob/main/src/tools/duckdb.rs
+[src-postgres]: https://github.com/noetl/tools/blob/main/src/tools/postgres.rs
+[src-snowflake]: https://github.com/noetl/tools/blob/main/src/tools/snowflake.rs
+[src-transfer]: https://github.com/noetl/tools/blob/main/src/tools/transfer.rs
+[src-python]: https://github.com/noetl/tools/blob/main/src/tools/python.rs
+[src-script]: https://github.com/noetl/tools/blob/main/src/tools/script.rs
+[src-reg]: https://github.com/noetl/tools/blob/main/src/registry.rs
+[src-ctx]: https://github.com/noetl/tools/blob/main/src/context.rs
+[src-auth]: https://github.com/noetl/tools/tree/main/src/auth
+[src-tmpl]: https://github.com/noetl/tools/blob/main/src/template.rs
+[src-res]: https://github.com/noetl/tools/blob/main/src/result.rs
+[src-err]: https://github.com/noetl/tools/blob/main/src/error.rs
+[src-arrow]: https://github.com/noetl/tools/tree/main/src/arrow_codec
