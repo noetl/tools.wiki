@@ -55,7 +55,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`template`][src-tmpl] | `TemplateEngine` — `{{ workload.x }}` substitution; `render_value(json, ctx)` for nested templates. |
 | [`result`][src-res] | `ToolResult` + `ToolStatus` (Success / Error / Timeout). |
 | [`error`][src-err] | `ToolError` enum covering all tool-side failures. |
-| [`arrow_codec`][src-arrow] | Apache Arrow encode/decode (R-2 data plane). |
+| [`arrow_codec`][src-arrow] | Apache Arrow encode/decode (R-2 data plane).  As of 2.10.0 also exposes `try_encode_tabular_json(value) -> Option<TabularEncoding>` for the worker's R-2.2 shm-cache fast path: detects DuckDB / Postgres / Snowflake `{columns, rows}` JSON (top-level or nested under `data`), infers per-column Arrow types (`Int64` / `Float64` / `Boolean` / `Utf8` with mixed-type fallback to Utf8), and encodes as a Feather V2 / IPC stream tagged with `ARROW_STREAM_MEDIA_TYPE = "application/vnd.apache.arrow.stream"` (mirrors Python's `noetl.core.storage.arrow_ipc.ARROW_STREAM_MEDIA_TYPE`). |
 
 ## Pages
 
@@ -64,7 +64,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 
 ## Versioning
 
-Currently pinned to `2.8.x` by both [noetl-executor][crate-executor] and [noetl-worker][crate-worker].  Crate-internal version (`v1.1.0` git tag) is independent of the crates.io release line.
+Currently published on crates.io as `noetl-tools = "2.10.0"`.  [noetl-worker][crate-worker] pins `^2.10` to pick up `arrow_codec::try_encode_tabular_json`; [noetl-executor][crate-executor] still pins `^2.8` (it doesn't need the R-2.2 helper).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
 
 ## Related
 
