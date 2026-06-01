@@ -44,6 +44,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`TransferTool`][src-transfer] | `tools::transfer` | Database-to-database transfer (snowflake / postgres / http source → snowflake / postgres / duckdb target).  Modes: append / replace / upsert. |
 | [`PythonTool`][src-python] | `tools::python` | Spawn Python subprocesses (script execution). |
 | [`ScriptTool`][src-script] | `tools::script` | Generic script-as-string execution. |
+| [`ResultFetchTool`][src-resfetch] | `tools::result_fetch` | Playbook-step surface for explicit cross-step / cross-node fetches of a `noetl://execution/<eid>/result/<step>/<id>` URI.  Tries Arrow Flight (via [`noetl-arrow-flight-client`][crate-flight]) first, falls back to HTTP `GET /api/result/resolve`.  Output mirrors DuckDB / Postgres: `{data: {rows, columns, row_count}}`.  Added in 2.11.0; see [`agents/rules/execution-model.md`][exec-model] for the policy-vs-infrastructure boundary it sits on. |
 
 ## Supporting modules
 
@@ -64,7 +65,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 
 ## Versioning
 
-Currently published on crates.io as `noetl-tools = "2.10.0"`.  [noetl-worker][crate-worker] pins `^2.10` to pick up `arrow_codec::try_encode_tabular_json`; [noetl-executor][crate-executor] still pins `^2.8` (it doesn't need the R-2.2 helper).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
+Currently published on crates.io as `noetl-tools = "2.11.0"`.  2.11.0 adds the `ResultFetchTool` (R-2.3 playbook surface for cross-step / cross-node fetches); 2.10.0 added `arrow_codec::try_encode_tabular_json` (R-2.2 tabular shm encoding).  [noetl-worker][crate-worker] pins `^2.10`; [noetl-executor][crate-executor] still pins `^2.8` (doesn't need the R-2.x helpers).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
 
 ## Related
 
@@ -87,6 +88,9 @@ Currently published on crates.io as `noetl-tools = "2.10.0"`.  [noetl-worker][cr
 [src-transfer]: https://github.com/noetl/tools/blob/main/src/tools/transfer.rs
 [src-python]: https://github.com/noetl/tools/blob/main/src/tools/python.rs
 [src-script]: https://github.com/noetl/tools/blob/main/src/tools/script.rs
+[src-resfetch]: https://github.com/noetl/tools/blob/main/src/tools/result_fetch.rs
+[crate-flight]: https://crates.io/crates/noetl-arrow-flight-client
+[exec-model]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md
 [src-reg]: https://github.com/noetl/tools/blob/main/src/registry.rs
 [src-ctx]: https://github.com/noetl/tools/blob/main/src/context.rs
 [src-auth]: https://github.com/noetl/tools/tree/main/src/auth
