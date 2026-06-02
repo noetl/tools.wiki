@@ -42,6 +42,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`PostgresTool`][src-postgres] | `tools::postgres` | Connection-pooled PG; same envelope shape as DuckDB. |
 | [`SnowflakeTool`][src-snowflake] | `tools::snowflake` | Snowflake-specific connection params (account / warehouse / database / schema). |
 | [`NatsTool`][src-nats] | `tools::nats` | NATS JetStream / KV / Object Store operations (kv_get, kv_put, kv_delete, kv_keys, kv_purge, object_get, object_put, object_delete, object_list, object_info, js_publish, js_get_msg, js_stream_info).  No subscriptions per execution-model.md. |
+| [`McpTool`][src-mcp] | `tools::mcp` | MCP (Model Context Protocol) JSON-RPC bridge: `tools/call`, `tools/list`, `health` probe, passthrough for other JSON-RPC methods.  Endpoint resolved from config or `NOETL_MCP_<SERVER>_ENDPOINT` env var.  SSE and plain-JSON response bodies both handled.  Added in 2.16.0. |
 | [`TransferTool`][src-transfer] | `tools::transfer` | Database-to-database transfer (snowflake / postgres / http source → snowflake / postgres / duckdb target).  Modes: append / replace / upsert. |
 | [`PythonTool`][src-python] | `tools::python` | Spawn Python subprocesses (script execution). |
 | [`ScriptTool`][src-script] | `tools::script` | Generic script-as-string execution. |
@@ -64,10 +65,11 @@ noetl CLI's tree walker      worker's NATS pull loop
 - **[Tool kinds overview](https://github.com/noetl/tools/wiki/tool-kinds-overview)** — per-tool config schema + result envelope reference.
 - **[Consumers](https://github.com/noetl/tools/wiki/consumers)** — who calls into this crate and how (CLI tree walker via `noetl-executor::tools_bridge`, worker via `noetl-executor::dispatch_via_registry`).
 - **[NatsTool](https://github.com/noetl/tools/wiki/nats-tool)** — KV / Object Store / JetStream-publish config reference + worked example.
+- **[McpTool](https://github.com/noetl/tools/wiki/mcp-tool)** — MCP JSON-RPC bridge config reference + endpoint resolution + parity table vs the Python tool.
 
 ## Versioning
 
-Currently published on crates.io as `noetl-tools = "2.11.0"`.  2.11.0 adds the `ResultFetchTool` (R-2.3 playbook surface for cross-step / cross-node fetches); 2.10.0 added `arrow_codec::try_encode_tabular_json` (R-2.2 tabular shm encoding).  [noetl-worker][crate-worker] pins `^2.10`; [noetl-executor][crate-executor] still pins `^2.8` (doesn't need the R-2.x helpers).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
+Currently published on crates.io as `noetl-tools = "2.16.0"`.  2.16.0 adds `McpTool` (R-3 Phase B-2, noetl/ai-meta#39); 2.15.0 added `NatsTool` (R-3 Phase B-1, noetl/ai-meta#38); 2.11.0 adds the `ResultFetchTool` (R-2.3 playbook surface for cross-step / cross-node fetches); 2.10.0 added `arrow_codec::try_encode_tabular_json` (R-2.2 tabular shm encoding).  [noetl-worker][crate-worker] pins `^2.10`; [noetl-executor][crate-executor] still pins `^2.8` (doesn't need the R-2.x helpers).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
 
 ## Related
 
@@ -92,6 +94,7 @@ Currently published on crates.io as `noetl-tools = "2.11.0"`.  2.11.0 adds the `
 [src-script]: https://github.com/noetl/tools/blob/main/src/tools/script.rs
 [src-resfetch]: https://github.com/noetl/tools/blob/main/src/tools/result_fetch.rs
 [src-nats]: https://github.com/noetl/tools/blob/main/src/tools/nats.rs
+[src-mcp]: https://github.com/noetl/tools/blob/main/src/tools/mcp.rs
 [crate-flight]: https://crates.io/crates/noetl-arrow-flight-client
 [exec-model]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md
 [src-reg]: https://github.com/noetl/tools/blob/main/src/registry.rs
