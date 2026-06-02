@@ -41,6 +41,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`DuckdbTool`][src-duckdb] | `tools::duckdb` | In-process DuckDB query execution; SELECT returns `{columns, rows, row_count}`; non-SELECT returns `{affected_rows}`. |
 | [`PostgresTool`][src-postgres] | `tools::postgres` | Connection-pooled PG; same envelope shape as DuckDB. |
 | [`SnowflakeTool`][src-snowflake] | `tools::snowflake` | Snowflake-specific connection params (account / warehouse / database / schema). |
+| [`NatsTool`][src-nats] | `tools::nats` | NATS JetStream / KV / Object Store operations (kv_get, kv_put, kv_delete, kv_keys, kv_purge, object_get, object_put, object_delete, object_list, object_info, js_publish, js_get_msg, js_stream_info).  No subscriptions per execution-model.md. |
 | [`TransferTool`][src-transfer] | `tools::transfer` | Database-to-database transfer (snowflake / postgres / http source → snowflake / postgres / duckdb target).  Modes: append / replace / upsert. |
 | [`PythonTool`][src-python] | `tools::python` | Spawn Python subprocesses (script execution). |
 | [`ScriptTool`][src-script] | `tools::script` | Generic script-as-string execution. |
@@ -62,6 +63,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 
 - **[Tool kinds overview](https://github.com/noetl/tools/wiki/tool-kinds-overview)** — per-tool config schema + result envelope reference.
 - **[Consumers](https://github.com/noetl/tools/wiki/consumers)** — who calls into this crate and how (CLI tree walker via `noetl-executor::tools_bridge`, worker via `noetl-executor::dispatch_via_registry`).
+- **[NatsTool](https://github.com/noetl/tools/wiki/nats-tool)** — KV / Object Store / JetStream-publish config reference + worked example.
 
 ## Versioning
 
@@ -89,6 +91,7 @@ Currently published on crates.io as `noetl-tools = "2.11.0"`.  2.11.0 adds the `
 [src-python]: https://github.com/noetl/tools/blob/main/src/tools/python.rs
 [src-script]: https://github.com/noetl/tools/blob/main/src/tools/script.rs
 [src-resfetch]: https://github.com/noetl/tools/blob/main/src/tools/result_fetch.rs
+[src-nats]: https://github.com/noetl/tools/blob/main/src/tools/nats.rs
 [crate-flight]: https://crates.io/crates/noetl-arrow-flight-client
 [exec-model]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md
 [src-reg]: https://github.com/noetl/tools/blob/main/src/registry.rs
