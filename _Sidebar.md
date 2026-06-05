@@ -8,6 +8,7 @@
 - [Consumers](consumers)
 - [NatsTool](nats-tool)
 - [McpTool](mcp-tool)
+- [SecretsTool](secrets-tool)
 
 ### Related repos
 

@@ -46,6 +46,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`TransferTool`][src-transfer] | `tools::transfer` | Database-to-database transfer (snowflake / postgres / http source → snowflake / postgres / duckdb target).  Modes: append / replace / upsert. |
 | [`PythonTool`][src-python] | `tools::python` | Spawn Python subprocesses (script execution). |
 | [`ScriptTool`][src-script] | `tools::script` | Generic script-as-string execution. |
+| [`SecretsTool`][src-secrets] | `tools::secrets` | Resolve a secret reference to its value (tool kinds `secrets` / `secret_manager`).  Dispatches on `provider`: `env` (process env, dev/local) or `gcp` (Google Secret Manager via GKE Workload Identity).  Phase 3 of the Secrets Wallet (noetl/ai-meta#61); providers live in [`src/secrets/`](https://github.com/noetl/tools/tree/main/src/secrets).  AWS / Azure / Vault / K8s backends follow the same `SecretProvider` trait.  **2.19.0** — adds the `gcp` provider + provider registry. |
 | [`ResultFetchTool`][src-resfetch] | `tools::result_fetch` | Playbook-step surface for explicit cross-step / cross-node fetches of a `noetl://execution/<eid>/result/<step>/<id>` URI.  Tries Arrow Flight (via [`noetl-arrow-flight-client`][crate-flight]) first, falls back to HTTP `GET /api/result/resolve`.  Output mirrors DuckDB / Postgres: `{data: {rows, columns, row_count}}`.  Added in 2.11.0; see [`agents/rules/execution-model.md`][exec-model] for the policy-vs-infrastructure boundary it sits on.  **2.12.0** — `derive_flight_endpoint` emits `http://` / `https://` instead of the broken `grpc://`.  **2.13.0 (R-2.3 Phase C2.3)** — adds `bearer_token` (keychain alias preferred per execution-model.md; literal fallback for back-compat with the postgres-tool pattern) + `tls_ca_path` playbook config fields.  **2.14.0 (R-2.3 Phase C2.4)** — adds `client_cert_path` + `client_key_path` for mTLS (worker-filesystem paths to the PEM pair the worker presents on the TLS handshake when the server is configured with `NOETL_FLIGHT_CLIENT_CA`).  Partial pair (cert without key, or vice versa) raises `FlightFetchError::Transport` at `build_flight_config` time so misconfigured playbooks fail fast.  All four auth fields independently opt-in; threaded into the Flight client via `FlightConfig::new().tls(FlightTlsConfig::new().ca_certificate(...).identity(cert, key)).auth(FlightAuth::bearer(...))`. |
 
 ## Supporting modules
@@ -66,6 +67,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 - **[Consumers](https://github.com/noetl/tools/wiki/consumers)** — who calls into this crate and how (CLI tree walker via `noetl-executor::tools_bridge`, worker via `noetl-executor::dispatch_via_registry`).
 - **[NatsTool](https://github.com/noetl/tools/wiki/nats-tool)** — KV / Object Store / JetStream-publish config reference + worked example.
 - **[McpTool](https://github.com/noetl/tools/wiki/mcp-tool)** — MCP JSON-RPC bridge config reference + endpoint resolution + parity table vs the Python tool.
+- **[SecretsTool](https://github.com/noetl/tools/wiki/secrets-tool)** — `secrets` / `secret_manager` provider dispatch (`env`, `gcp`); Secrets Wallet Phase 3 external secret resolution.
 
 ## Versioning
 
@@ -95,6 +97,7 @@ Currently published on crates.io as `noetl-tools = "2.16.0"`.  2.16.0 adds `McpT
 [src-resfetch]: https://github.com/noetl/tools/blob/main/src/tools/result_fetch.rs
 [src-nats]: https://github.com/noetl/tools/blob/main/src/tools/nats.rs
 [src-mcp]: https://github.com/noetl/tools/blob/main/src/tools/mcp.rs
+[src-secrets]: https://github.com/noetl/tools/blob/main/src/tools/secrets.rs
 [crate-flight]: https://crates.io/crates/noetl-arrow-flight-client
 [exec-model]: https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md
 [src-reg]: https://github.com/noetl/tools/blob/main/src/registry.rs
