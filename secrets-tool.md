@@ -1,9 +1,11 @@
-# SecretsTool — secret resolution (`secrets` / `secret_manager`)
+# SecretsTool — secret resolution (`secrets`)
 
-`SecretsTool` (tool kind `secrets`) and its alias `SecretManagerTool` (tool
-kind `secret_manager`) resolve a secret **reference** to its value at
-step-execution time, so a playbook step names a secret instead of carrying
-the value. The tool dispatches on a `provider` field to a backend in the
+`SecretsTool` (tool kind **`secrets`**) resolves a secret **reference** to its
+value at step-execution time, so a playbook step names a secret instead of
+carrying the value. `secrets` is the **one standard kind name** for secret
+resolution — the earlier `secret_manager` alias was dropped (noetl/tools#30);
+playbooks and keychain entries use `kind: secrets`. The tool dispatches on a
+`provider` field to a backend in the
 [`secrets`](https://github.com/noetl/tools/blob/main/src/secrets/mod.rs)
 module.
 
@@ -19,7 +21,7 @@ managers at the worker.
 | Provider | Added | Backend |
 | :-- | :-- | :-- |
 | `env` | (original) | process environment variable |
-| `gcp` | **2.19.0** (noetl/tools#NN) | Google Secret Manager via Workload Identity |
+| `gcp` | **2.19.0** (noetl/tools#30) | Google Secret Manager via Workload Identity |
 | `aws` / `azure` / `vault` / `k8s` | planned | AWS Secrets Manager / Azure Key Vault / HashiCorp Vault / Kubernetes Secrets |
 
 ---
@@ -28,7 +30,7 @@ managers at the worker.
 
 ```yaml
 tool:
-  kind: secrets          # or: secret_manager (alias)
+  kind: secrets          # the one standard secret tool kind
   name: "duffel-token"   # secret id, OR a fully-qualified resource path
   provider: gcp          # env (default) | gcp
   project: my-gcp-proj   # gcp: project id (falls back to GOOGLE_CLOUD_PROJECT)
