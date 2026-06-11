@@ -82,7 +82,9 @@ Available in `noetl-tools` ≥ **3.2.0**.
 }
 ```
 
-Downstream steps fan out over `drain_orders.output.messages`.
+Downstream steps fan out over `drain_orders.messages` (a step's result
+fields bind as `{{ <step>.<field> }}` — `drain_orders.count`,
+`drain_orders.messages`, `drain_orders.acked`).
 
 ## Source backends
 
@@ -94,6 +96,24 @@ Downstream steps fan out over `drain_orders.output.messages`.
 
 `pubsub` and `kafka` are default features, so the shipped worker supports all
 three; a minimal build can opt out.
+
+## Live validation
+
+All three backends are validated **live end-to-end on kind** — publish/produce
+N → bounded drain → ack → execution `COMPLETED` → event trail
+(`call.done`/`command.completed`/`playbook.completed`) — to the same bar:
+
+| `source` | Broker (kind) | Status |
+|---|---|---|
+| `nats` | in-cluster NATS JetStream | **Live** — `examples/subscription_e2e` (count=5, acked=true, COMPLETED). |
+| `pubsub` | Pub/Sub emulator (`ops ci/manifests/pubsub-emulator/`) | **Live** — `tests/fixtures/subscription_pubsub_drain` (count=5, acked=true, COMPLETED). |
+| `kafka` | single-broker KRaft `apache/kafka` (`ops ci/manifests/kafka/`) | **Live** — `tests/fixtures/subscription_kafka_drain` (count=5, acked=true, COMPLETED). |
+
+Runners: `noetl/e2e` `scripts/kind_validate_subscription_{pubsub,kafka}.sh`.
+Validated on server v3.1.0 + worker v5.15.2 + tools v3.2.0; no adapter code
+change was needed — both new backends worked as-is against real brokers (the
+pure-Rust `kafka` crate talks to Kafka 3.9 KRaft; the Pub/Sub REST backend
+works against the emulator).
 
 ## The source-client abstraction
 
