@@ -5,10 +5,14 @@ JetStream, the Key-Value store, and the Object Store.  It matches the Python
 executor's `nats` tool kind surface
 ([`noetl/tools/nats/executor.py`](https://github.com/noetl/noetl/blob/main/noetl/tools/nats/executor.py)).
 
-**No subscriptions or pull operations are provided.**  Holding a worker slot while
-waiting for a NATS message violates the NoETL execution model
+**No long-lived subscriptions or push consumers are provided.**  Holding a worker
+slot while waiting for a NATS message violates the NoETL execution model
 ([`agents/rules/execution-model.md`](https://github.com/noetl/ai-meta/blob/main/agents/rules/execution-model.md)).
-Use the JetStream pull-loop built into the worker itself for consumer-side work.
+For a **bounded** JetStream pull-consumer drain (fetch up to N / until empty /
+until timeout, ack, return), use the [`subscription`](subscription-tool) tool's
+NATS source — it shares the same bounded drain that `js_consume` uses.  Use the
+JetStream pull-loop built into the worker itself for the worker's own
+command consumption.
 
 Source: [`src/tools/nats.rs`](https://github.com/noetl/tools/blob/main/src/tools/nats.rs)
 

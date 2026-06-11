@@ -7,6 +7,7 @@
 - [Tool kinds overview](tool-kinds-overview)
 - [Consumers](consumers)
 - [NatsTool](nats-tool)
+- [SubscriptionTool](subscription-tool)
 - [McpTool](mcp-tool)
 
 ### Related repos
