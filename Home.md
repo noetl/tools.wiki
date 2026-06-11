@@ -60,6 +60,17 @@ noetl CLI's tree walker      worker's NATS pull loop
 | [`error`][src-err] | `ToolError` enum covering all tool-side failures. |
 | [`arrow_codec`][src-arrow] | Apache Arrow encode/decode (R-2 data plane).  As of 2.10.0 also exposes `try_encode_tabular_json(value) -> Option<TabularEncoding>` for the worker's R-2.2 shm-cache fast path: detects DuckDB / Postgres / Snowflake `{columns, rows}` JSON (top-level or nested under `data`), infers per-column Arrow types (`Int64` / `Float64` / `Boolean` / `Utf8` with mixed-type fallback to Utf8), and encodes as a Feather V2 / IPC stream tagged with `ARROW_STREAM_MEDIA_TYPE = "application/vnd.apache.arrow.stream"` (mirrors Python's `noetl.core.storage.arrow_ipc.ARROW_STREAM_MEDIA_TYPE`). |
 
+## Multi-tool steps (`task_sequence`)
+
+A playbook step whose `tool:` value is a **list of named sub-tools** is dispatched through `tools::task_sequence::TaskSequenceTool`, which runs the sub-tools in order through a fresh registry and aggregates their results as a label-keyed map (`{label1: <data1>, label2: <data2>, ...}`).
+
+Context sharing across sub-tools, in order of how it accumulates:
+
+- **`set:`** on a sub-tool publishes rendered values into the running context for *later* sub-tools (forward-only).  The just-executed tool's own result data is available to its `set:` expressions as `{{ output.<field> }}`.
+- **Sibling references** — a later sub-tool reads an earlier sibling's output directly by label: `{{ <label>.<field> }}`.  Each sub-tool's result is injected into the running context under its label as soon as it completes, so subsequent sub-tools (and a later python sub-tool's stdin `variables`) can reference it without any `set:` plumbing.  The result is exposed under both `{{ label.field }}` and `{{ label.data.field }}` — a synthetic `.data` self-reference is added when the result object lacks its own `data` key, matching the single-tool `build_context` shape.  **Added in 3.1.1** (noetl/ai-meta#87): before this, a sibling reference rendered empty, which was masked in quoted positions (`'{{ ... }}'` → valid `''`) but produced a `syntax error at or near ","` in unquoted numeric SQL positions.
+
+The pipeline short-circuits on the first sub-tool failure (or a `spec.policy.rules` `do: fail`), returning the partial `labeled_results` with the failed task index.
+
 ## Pages
 
 - **[Tool kinds overview](https://github.com/noetl/tools/wiki/tool-kinds-overview)** — per-tool config schema + result envelope reference.
@@ -69,7 +80,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 
 ## Versioning
 
-Currently published on crates.io as `noetl-tools = "2.16.0"`.  2.16.0 adds `McpTool` (R-3 Phase B-2, noetl/ai-meta#39); 2.15.0 added `NatsTool` (R-3 Phase B-1, noetl/ai-meta#38); 2.11.0 adds the `ResultFetchTool` (R-2.3 playbook surface for cross-step / cross-node fetches); 2.10.0 added `arrow_codec::try_encode_tabular_json` (R-2.2 tabular shm encoding).  [noetl-worker][crate-worker] pins `^2.10`; [noetl-executor][crate-executor] still pins `^2.8` (doesn't need the R-2.x helpers).  The version track was realigned in 2.9.0 to skip past the yanked 2.8.7 publish — see [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
+Currently published on crates.io as `noetl-tools = "3.1.1"`.  **3.1.1** fixes multi-tool sibling references in `task_sequence` (noetl/ai-meta#87 — a later sub-tool can now read an earlier sibling's output via `{{ <label>.<field> }}`); 3.0.0 was a breaking change to `TaskSequenceTool` (data-binding only); 2.16.0 added `McpTool` (R-3 Phase B-2, noetl/ai-meta#39); 2.15.0 added `NatsTool` (R-3 Phase B-1, noetl/ai-meta#38); 2.11.0 added the `ResultFetchTool` (R-2.3 playbook surface for cross-step / cross-node fetches); 2.10.0 added `arrow_codec::try_encode_tabular_json` (R-2.2 tabular shm encoding).  Both [noetl-worker][crate-worker] and [noetl-executor][crate-executor] pin `^3`.  See [`CHANGELOG.md`](https://github.com/noetl/tools/blob/main/CHANGELOG.md) for the full history.
 
 ## Related
 
