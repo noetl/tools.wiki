@@ -207,8 +207,9 @@ embeds a secret-free `provider_fact` in its result:
 ```
 
 The `urn` is the **declared** desired identity (stable across an ensure and its
-matching delete). `outcome` is `planned` (dry-run intent) / `changed` / `noop`
-/ `deleted` / `absent`. Ownership is scoped by an explicit `stack:` label
+matching delete). `verb` is `ensure` / `delete` / `adopt` (round 4); `outcome`
+is `planned` (dry-run intent) / `changed` / `noop` / `deleted` / `absent` /
+`adopted` (round 4 — actual accepted as desired). Ownership is scoped by an explicit `stack:` label
 (defaults to `<unscoped>`); set it to make orphan detection meaningful across
 runs.
 
@@ -230,16 +231,103 @@ control-plane read-model stays secret-free. The pure fold lives in
 - `detect_orphans(model, declared_urns) -> Vec<Owned>` — URNs owned but no
   longer declared by the current stack run.
 
-The I/O adapter (query the raw tier, GET live state, normalize) is the
-documented follow-up; the load-bearing contract (fact shape) and the projection
-logic (fold + drift + orphan) ship + are tested in this round.
+The pure halves of the I/O adapter now ship (round 4): `normalize_live` maps a
+live GCP GET into the desired key space, and
+`provider_state::extract_facts_from_eventlog(records)` (+ `fold_eventlog`) pulls
+`provider_fact`s out of raw eventlog-tier records so the caller can fold them.
+The remaining piece — the HTTP fetch of the raw tier + a `noetl provider` CLI —
+is server-dependent and stays a follow-up.
+
+## Reconcile policy: report / enforce / adopt (round 4 — drift adoption)
+
+When infra is changed **out-of-band** (the GCP console, another tool), the tool
+must be able to *accept* the change rather than revert it or
+destroy-and-recreate. A `reconcile:` policy on the step selects the response for
+the mutating **ensure** actions (reads and the destroy verbs are unaffected):
+
+| Policy | Cloud effect | State effect | Gate |
+| :-- | :-- | :-- | :-- |
+| `report` (**default**) | none | none | none — a plain run is always safe |
+| `enforce` | push desired → actual (the round-2 GET-first converge) | records the converge fact | explicit opt-in; `dry_run` gates plan/apply |
+| `adopt` | **none** (read/GET only) | accept actual as the **new desired** → `provider_fact` (`verb: "adopt"`) | opt-in **+ confirm-gated** |
+
+`report` is the default, so an unqualified run **changes nothing** (the
+Terraform-`plan` shape). **Converging now requires an explicit
+`reconcile: enforce`** — a behavior change for any playbook that relied on
+`dry_run: false` alone.
+
+**`adopt` covers both cases** the umbrella requires:
+- **Update-in-place** — a resource we already own was tweaked out-of-band →
+  adopt the new field values as desired (refreshes last-known-desired).
+- **Import / take-ownership** — a resource created entirely outside NoETL
+  (`Untracked`, no owning fact) → adopt transitions it `Untracked → Owned`
+  (`import: true` in the result; the fold's `("adopt","adopted")` arm inserts
+  the URN).
+
+**`adopt` makes no cloud mutation** — read/GET only. This is enforced
+structurally: the adopt handler only reaches `resolve_actual` (which issues
+GET / getIamPolicy), with no path to a create / update / delete / setIamPolicy.
+On apply it writes only the `provider_fact`, never the cloud.
+
+**`adopt` is confirm-gated, identical to the destroy gate:**
+
+1. **dry-run** emits the field-by-field drift diff (`diff.<field> = {desired,
+   actual}`) + a `plan_digest` (SHA-256 over the live-resolved actual: urn,
+   presence, normalized actual, etag, lifecycle state).
+2. **apply requires `confirm: <plan_digest>`** — a blind adopt is refused.
+3. a **stale digest is refused** — at apply the tool re-resolves live and
+   recomputes the digest; if the resource drifted *again* since review, the
+   live digest differs → refused, **no state written**.
+
+Ungated adoption would launder an accidental or malicious out-of-band change
+into "desired" permanently; the confirm gate makes human review — "is this
+change legit?" — the whole point of adopt.
+
+```yaml
+# 1) review the drift
+- step: adopt_plan
+  tool:
+    kind: provider
+    provider: google
+    action: cloudresourcemanager.projects.ensure
+    service: cloudresourcemanager.googleapis.com
+    reconcile: adopt
+    dry_run: true
+    known_desired: { project_id: st-prod, parent: folders/1 }   # from the fold
+    input: { project_id: st-prod, parent: folders/1 }
+    auth: { type: gcp_adc, scopes: ["https://www.googleapis.com/auth/cloud-platform"] }
+# → emits diff {parent: {desired: folders/1, actual: folders/2}} + plan_digest
+
+# 2) accept the reviewed actual as the new desired (no cloud mutation)
+- step: adopt_apply
+  tool:
+    kind: provider
+    provider: google
+    action: cloudresourcemanager.projects.ensure
+    service: cloudresourcemanager.googleapis.com
+    reconcile: adopt
+    dry_run: false
+    confirm: "<plan_digest from step 1>"   # stale digest → refused
+    known_desired: { project_id: st-prod, parent: folders/1 }
+    input: { project_id: st-prod, parent: folders/1 }
+    auth: { type: gcp_adc, scopes: [...] }
+```
+
+`report`/`adopt` read last-known-desired from `known_desired` (supplied by the
+caller's EHDB raw-eventlog-tier fold) and diff it against the live actual
+(`normalize_live`'d from a GET) using the shared `provider_state::drift_between`
+primitive. `fold_facts` treats an applied `adopt` the same as an applied
+`ensure` — it asserts/refreshes ownership — so a subsequent `report`/`orphans`
+sees the adopted resource as owned with its new desired.
 
 ## Still deferred
 
 - **`runtime: rust-sdk`** — accepted and mapped to the REST backend; the gRPC
   SDK backend is a later swap behind the same YAML surface.
-- **Projection I/O adapter + `noetl provider {plan,drift,orphans}` CLI** — the
-  fold is built; wiring it to the EHDB raw eventlog tier is the next slice.
+- **Raw-tier HTTP fetch + `noetl provider {plan,drift,orphans,adopt}` CLI** —
+  the pure adapter halves (`normalize_live`, `extract_facts_from_eventlog`,
+  `fold_eventlog`) and the `known_desired` passthrough ship (round 4); the
+  outward CLI verb-set + the server-dependent tier fetch are the next slice.
 
 ## Related
 
