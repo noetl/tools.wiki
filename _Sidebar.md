@@ -7,6 +7,7 @@
 - [Tool kinds overview](tool-kinds-overview)
 - [Consumers](consumers)
 - [NatsTool](nats-tool)
+- [ProviderTool](Provider-Tool)
 - [SnowflakeTool](Snowflake-Tool)
 - [TransferTool](Transfer-Tool)
 - [SubscriptionTool](subscription-tool)
