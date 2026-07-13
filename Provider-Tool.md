@@ -55,6 +55,11 @@ gcp-org-playbooks emit) — e.g. `projects.ensure` +
 | `cloudbilling.billing_accounts.iam.ensure_binding` | mutate | `getIamPolicy` → add binding if absent → `setIamPolicy` |
 | `serviceusage.services.list_enabled` | read | single GET |
 | `serviceusage.services.enable` | mutate | GET service state → enable (LRO) if not `ENABLED` |
+| `cloudresourcemanager.folders.delete` | **destroy** | resolve ACTIVE folder by `display_name` → DELETE (LRO); confirm-gated |
+| `cloudresourcemanager.projects.delete` | **destroy** | GET project → DELETE (LRO); confirm-gated |
+| `serviceusage.services.disable` | **destroy** | GET service state → disable (LRO) if `ENABLED`; confirm-gated |
+| `cloudresourcemanager.organizations.iam.remove_binding` | **destroy** | `getIamPolicy` → drop `{role,member}` → `setIamPolicy`; confirm-gated |
+| `cloudbilling.billing_accounts.iam.remove_binding` | **destroy** | `getIamPolicy` → drop `{role,member}` → `setIamPolicy`; confirm-gated |
 
 ## Plan vs apply
 
@@ -101,13 +106,140 @@ result, the `would_call` echo, spans, or errors. A field-allowlist redaction
 scrubs any sensitive-looking key (`token`, `secret`, `credential`, `api_key`, …)
 from echoed input / request bodies as defence in depth.
 
-## Not in scope (by design)
+## Endpoint override (testing / emulators only)
 
-- **No delete/destroy verbs** — destructive actions are gated pending a human
-  guardrail decision.
-- **No state/ownership/drift layer** — stateless GET-first converge only.
+`endpoint:` is a config-level override that points the tool at a mock server
+(wiremock) or a local Google API emulator so a playbook can be validated
+**offline** in `noetl exec --runtime local` without a single live cloud call.
+**Never set it against a real workload.**
+
+```yaml
+tool:
+  kind: provider
+  provider: google
+  action: google.serviceusage.services.enable
+  dry_run: false
+  endpoint: http://127.0.0.1:8089      # base URL → crm=/v3, billing=/v1, serviceusage=/v1
+  # endpoint: { crm: http://mock/crm } # or per-service; unset services use the real host
+  auth: { type: bearer, token: fake-for-mock }
+  input: { project_id: p, service_name: youtube.googleapis.com }
+```
+
+A base-URL string derives the three service URLs by appending the same version
+segments the real hosts carry (`/v3` for CRM, `/v1` for billing + service
+usage) — so an offline run exercises the identical URL construction as
+production. The override reroutes a real `ProviderTool` (defaulted to Google
+hosts) onto the mock; every plan/apply/LRO code path is exercised, only the
+destination changes.
+
+## Confirm-gated destroy (Fork 2)
+
+Destroy verbs (`*.delete`, `services.disable`, `*.iam.remove_binding`) are
+permitted but **safety-gated** so a deletion can never happen by accident or
+against a plan the human did not review:
+
+1. **Dry-run by default.** A destroy `dry_run: true` **resolves the target
+   against live state** (folder id, etag, lifecycle state, presence) and emits
+   an explicit `plan` plus a `plan_digest` (SHA-256 over the live-resolved
+   plan). It performs **no deletion** — only the read needed to resolve the
+   plan. Destroy therefore needs `auth:` even to plan (a plan that isn't
+   resolved against live state can't detect drift).
+2. **Apply requires a matching confirm digest.** A destroy `dry_run: false`
+   requires `confirm: <plan_digest>` — the digest the human reviewed. A
+   **blind apply (no `confirm`) is refused.**
+3. **Stale confirmations are refused.** At apply time the tool re-resolves the
+   live plan and recomputes the digest. If the cloud drifted since review
+   (etag changed, resource now absent, lifecycle state changed), the live
+   digest no longer matches `confirm` → the apply is **refused** and nothing is
+   deleted. This is the core safety property.
+4. **No wildcard / bulk / glob deletes.** Targets are explicit literal
+   identifiers; a `display_name` matching more than one ACTIVE folder is refused
+   as ambiguous.
+5. **Explicit `auth:` still required** for any real call.
+
+```yaml
+# 1) plan — review the emitted plan_digest
+- step: plan_destroy_folder
+  tool:
+    kind: provider
+    provider: google
+    action: google.cloudresourcemanager.folders.delete
+    dry_run: true
+    auth: { type: gcp_adc, credential: gcp_org_admin }
+    input: { parent: organizations/1, display_name: 20-media }
+# result.data.plan_digest → e.g. "830b4b0b..."; result.data.plan lists the exact target
+
+# 2) apply — echo the reviewed digest
+- step: apply_destroy_folder
+  tool:
+    kind: provider
+    provider: google
+    action: google.cloudresourcemanager.folders.delete
+    dry_run: false
+    confirm: "830b4b0b..."     # must equal the reviewed plan_digest
+    auth: { type: gcp_adc, credential: gcp_org_admin }
+    input: { parent: organizations/1, display_name: 20-media }
+```
+
+> Executing real destructive cloud operations is a **human-run** step. The tool
+> builds + tests the destroy path against mocks; agents do not run live
+> destroys.
+
+## Ownership / drift / orphan projection (Fork 1)
+
+Ownership, last-known-desired-state, and drift are modelled as an **EHDB
+projection over the event log** — not a Terraform-style state file. The
+stateless GET-first converge stays the read-*actual* path; the projection
+answers *what do we own, what did we create, what drifted from desired, what is
+now orphaned*.
+
+**Event contract.** Every mutating converge (ensure + destroy, plan + apply)
+embeds a secret-free `provider_fact` in its result:
+
+```json
+{
+  "urn": "google:cloudresourcemanager:project:st-prod",
+  "provider": "google", "service": "cloudresourcemanager",
+  "resource_type": "project", "verb": "ensure", "stack": "shastaratech-prod",
+  "desired": { "project_id": "st-prod", "parent": "folders/20" },
+  "execution_id": 123, "outcome": "changed"
+}
+```
+
+The `urn` is the **declared** desired identity (stable across an ensure and its
+matching delete). `outcome` is `planned` (dry-run intent) / `changed` / `noop`
+/ `deleted` / `absent`. Ownership is scoped by an explicit `stack:` label
+(defaults to `<unscoped>`); set it to make orphan detection meaningful across
+runs.
+
+**Projection.** The fact rides *inside* a step result payload. The #178
+projection read-model (`/api/ehdb/events`) is secret-free by construction and
+**deliberately excludes result payload bodies**, so the ownership fold consumes
+the **raw eventlog tier** (`/api/ehdb/tiers/eventlog`, worker-served, carries
+full records) instead — a #178 tier, not a parallel store, and the
+control-plane read-model stays secret-free. The pure fold lives in
+`noetl_tools::provider_state`:
+
+- `fold_facts(&[ProviderFact]) -> OwnershipModel` — last-known-desired per URN;
+  applied ensure asserts ownership, applied delete tombstones it (a `planned`
+  dry-run fact is intent, not ownership).
+- `compute_drift(model, urn, live_actual) -> Drift` — `InSync` / `Missing`
+  (owned but gone) / `Modified{fields}` / `Untracked` (live but unowned) /
+  `NotManaged`. `live_actual` is the live GET normalized into the desired key
+  space by the query adapter.
+- `detect_orphans(model, declared_urns) -> Vec<Owned>` — URNs owned but no
+  longer declared by the current stack run.
+
+The I/O adapter (query the raw tier, GET live state, normalize) is the
+documented follow-up; the load-bearing contract (fact shape) and the projection
+logic (fold + drift + orphan) ship + are tested in this round.
+
+## Still deferred
+
 - **`runtime: rust-sdk`** — accepted and mapped to the REST backend; the gRPC
   SDK backend is a later swap behind the same YAML surface.
+- **Projection I/O adapter + `noetl provider {plan,drift,orphans}` CLI** — the
+  fold is built; wiring it to the EHDB raw eventlog tier is the next slice.
 
 ## Related
 
