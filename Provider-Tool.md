@@ -330,6 +330,23 @@ The `provider_state` fold gained the server-facing half of the query adapter and
 a multi-stack scoping fix.  These are what the `noetl provider
 {plan,drift,orphans,adopt}` CLI verbs (noetl/cli) build on.
 
+> **Supported mechanism (decided — not a stopgap).**  Provider ownership /
+> drift / orphan state is folded from the EHDB **raw eventlog tier**
+> (`GET /api/ehdb/tiers/eventlog`).  A `provider_fact` rides *inside* the step
+> result payload, so the raw tier — which serves the full event body — is where
+> it is reachable; the secret-free projection read-model (`/api/ehdb/events`)
+> deliberately excludes payload bodies and never carries the fact.  The raw tier
+> is a legitimate #178 *tier*, not a parallel store, so this **reuses** #178.
+> This is the **supported** path, settled by an ADR on
+> [noetl/ai-meta#189](https://github.com/noetl/ai-meta/issues/189) (2026-07-14):
+> a first-class `provider.resource.converged` event type + curated projection
+> column was **rejected** — carrying the payload-derived `desired` spec in the
+> secret-free projection would be a carve-out of #178's secret-free-by-construction
+> invariant (rewriting its two invariant tests), which we chose not to weaken.
+> The fold adapter is `extract_facts_from_tier_records` (≥ **3.25.0**); the older
+> `extract_facts_from_eventlog` shipped in 3.23.0/3.24.0 is broken against real
+> data (see below and [noetl/ai-meta#191](https://github.com/noetl/ai-meta/issues/191)).
+
 - **`extract_facts_from_tier_records` / `fold_tier_records`** — consume the
   wire-shape `EventLogRecordView` rows served by `GET /api/ehdb/tiers/eventlog`.
   Two things differ from the round-4 `extract_facts_from_eventlog`, and both
@@ -368,17 +385,26 @@ The CLI surface itself is documented on the
 [noetl/cli wiki — `noetl provider`](https://github.com/noetl/cli/wiki/provider)
 page.
 
+## Decided against (not deferred)
+
+- **First-class `provider.resource.converged` event type + curated projection
+  column** — **rejected** by ADR on
+  [noetl/ai-meta#189](https://github.com/noetl/ai-meta/issues/189) (2026-07-14),
+  not merely deferred.  The event type alone is cheap but useless (the fact body
+  still isn't in the secret-free projection); making it useful requires putting
+  the payload-derived `desired` spec into the curated projection column, which is
+  a **carve-out of #178's secret-free-by-construction invariant** (rewriting its
+  two invariant tests) plus server + worker + EHDB changes.  We chose not to
+  weaken that invariant.  The raw-tier fold is the supported mechanism.  Revisit
+  **only** if the raw-tier fold's cost measurably bites — fold latency at scale,
+  eventlog-tier retention/GC reclaiming facts the fold still needs, or the raw
+  tier becoming unavailable to the query path — and then as its own umbrella with
+  an explicit invariant-carve-out decision, not as a follow-up of #189.
+
 ## Still deferred
 
 - **`runtime: rust-sdk`** — accepted and mapped to the REST backend; the gRPC
   SDK backend is a later swap behind the same YAML surface.
-- **First-class `provider.resource.converged` event type + curated projection
-  column** — assessed round 5, **deferred**.  A new event *type* alone is cheap
-  but useless (the fact body still isn't in the secret-free projection); the
-  *projection column* is invasive (changes the fixed column set, rewrites the two
-  secret-free invariant tests, touches server + worker + EHDB).  The raw-tier
-  fold above is the loose-coupling choice and preserves the secret-free
-  guarantee.  Open as its own umbrella only if the raw-tier fold's cost bites.
 
 ## Related
 
