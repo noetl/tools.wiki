@@ -320,14 +320,61 @@ primitive. `fold_facts` treats an applied `adopt` the same as an applied
 `ensure` — it asserts/refreshes ownership — so a subsequent `report`/`orphans`
 sees the adopted resource as owned with its new desired.
 
+## Query I/O adapter + stack-scoped ownership (round 5 — noetl-tools 3.25.0)
+
+The `provider_state` fold gained the server-facing half of the query adapter and
+a multi-stack scoping fix.  These are what the `noetl provider
+{plan,drift,orphans,adopt}` CLI verbs (noetl/cli) build on.
+
+- **`extract_facts_from_tier_records` / `fold_tier_records`** — consume the
+  wire-shape `EventLogRecordView` rows served by `GET /api/ehdb/tiers/eventlog`.
+  Two things differ from the round-4 `extract_facts_from_eventlog`, and both
+  bite against real data:
+  1. the event body arrives as a JSON **string** in `payload` — unwrapped +
+     re-parsed here;
+  2. the real `call.done` envelope nests the fact at
+     `context.result.context.data.provider_fact` (worker `emit_call_done` →
+     `build_call_done_result` → `ToolResult.data`) — **deeper than the round-4
+     fixed paths reach**.  A bounded recursive search (guarded by a strict
+     `ProviderFact` deserialize) finds it regardless of the exact nesting.
+
+  > ⚠ **Bug fixed here.**  The fixed-path `extract_facts_from_eventlog` shipped in
+  > **3.23.0 / 3.24.0** never matched the real envelope, so a fold over real
+  > event-log data on those versions silently returned nothing.  It was only ever
+  > exercised against synthetic records shaped to the fixed paths.  Do not trust
+  > an ownership/drift/orphan fold from 3.23.0 or 3.24.0.  `extract_facts_from_eventlog`
+  > stays for decoded-body callers; `extract_facts_from_tier_records` is the path
+  > for real tier data.
+
+- **Stack-scoped ownership** — `detect_orphans` folded *all* stacks into one
+  model, so a multi-stack fold reported another stack's resources as orphans of
+  the current run.  Added:
+  - `OwnershipModel::for_stack(stack)` / `::stacks()` — narrow / enumerate;
+  - `detect_orphans_scoped(model, stack, declared)` — the correct multi-stack
+    shape;
+  - `detect_stack_conflicts(facts)` — flags a URN owned by >1 stack **without an
+    intervening delete** (a legitimate transfer A-deletes-B-adopts is not
+    flagged).  Warning only — it doesn't prevent two stacks managing one
+    resource (nor does Terraform), it makes the contention visible.
+
+  `<unscoped>` (the default when a step sets no `stack:`) behaves as a single
+  global stack — no change for single-stack users.
+
+The CLI surface itself is documented on the
+[noetl/cli wiki — `noetl provider`](https://github.com/noetl/cli/wiki/provider)
+page.
+
 ## Still deferred
 
 - **`runtime: rust-sdk`** — accepted and mapped to the REST backend; the gRPC
   SDK backend is a later swap behind the same YAML surface.
-- **Raw-tier HTTP fetch + `noetl provider {plan,drift,orphans,adopt}` CLI** —
-  the pure adapter halves (`normalize_live`, `extract_facts_from_eventlog`,
-  `fold_eventlog`) and the `known_desired` passthrough ship (round 4); the
-  outward CLI verb-set + the server-dependent tier fetch are the next slice.
+- **First-class `provider.resource.converged` event type + curated projection
+  column** — assessed round 5, **deferred**.  A new event *type* alone is cheap
+  but useless (the fact body still isn't in the secret-free projection); the
+  *projection column* is invasive (changes the fixed column set, rewrites the two
+  secret-free invariant tests, touches server + worker + EHDB).  The raw-tier
+  fold above is the loose-coupling choice and preserves the secret-free
+  guarantee.  Open as its own umbrella only if the raw-tier fold's cost bites.
 
 ## Related
 
