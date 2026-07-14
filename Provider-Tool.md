@@ -231,12 +231,16 @@ control-plane read-model stays secret-free. The pure fold lives in
 - `detect_orphans(model, declared_urns) -> Vec<Owned>` — URNs owned but no
   longer declared by the current stack run.
 
-The pure halves of the I/O adapter now ship (round 4): `normalize_live` maps a
-live GCP GET into the desired key space, and
-`provider_state::extract_facts_from_eventlog(records)` (+ `fold_eventlog`) pulls
-`provider_fact`s out of raw eventlog-tier records so the caller can fold them.
-The remaining piece — the HTTP fetch of the raw tier + a `noetl provider` CLI —
-is server-dependent and stays a follow-up.
+The pure halves of the I/O adapter shipped in round 4 (`normalize_live` maps a
+live GCP GET into the desired key space).  **For folding real event data, use
+`provider_state::extract_facts_from_tier_records` (round 5, 3.25.0), not the
+older `extract_facts_from_eventlog`** — the latter probes fixed paths
+(`result.data.provider_fact`) that do **not** match the real event envelope
+(`context.result.context.data.provider_fact`, served as a `payload` string), so
+it silently folds nothing against real tier data.  See the round-5 section below
+and [noetl/ai-meta#191](https://github.com/noetl/ai-meta/issues/191).
+`extract_facts_from_eventlog` remains only for callers that already hold a
+decoded event body shaped to those paths.
 
 ## Reconcile policy: report / enforce / adopt (round 4 — drift adoption)
 
