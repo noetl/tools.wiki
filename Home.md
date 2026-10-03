@@ -120,3 +120,4 @@ Currently published on crates.io as `noetl-tools = "3.10.1"`.  **3.10.1** ([tool
 [src-err]: https://github.com/noetl/tools/blob/main/src/error.rs
 [src-arrow]: https://github.com/noetl/tools/tree/main/src/arrow_codec
 - [Result Contract Stability](Result-Contract-Stability) — `ToolResult` is `#[non_exhaustive]`; how to add a field (noetl/ai-meta#330)
+- [Continuous Integration](continuous-integration) — the PR gate: `--all-targets` + a separate doctest run, clippy gating with no allow-list, and the unpinned toolchain
