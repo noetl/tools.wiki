@@ -12,6 +12,7 @@
 - [TransferTool](Transfer-Tool)
 - [SubscriptionTool](subscription-tool)
 - [McpTool](mcp-tool)
+- [AgentTool](agent-tool)
 
 ### Related repos
 
