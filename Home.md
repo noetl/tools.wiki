@@ -35,7 +35,7 @@ noetl CLI's tree walker      worker's NATS pull loop
 
 | Tool | Source | Purpose |
 |---|---|---|
-| [`RhaiTool`][src-rhai] | `tools::rhai` | Embedded Rhai scripting; HTTP helpers, sleep, get_gcp_token, log/print/parse_json. |
+| [`RhaiTool`][src-rhai] | `tools::rhai` | Embedded Rhai scripting; HTTP helpers, sleep, get_gcp_token, log/print/parse_json, hashing/HMAC/CSPRNG for one-time codes. See [RhaiTool](Rhai-Tool). |
 | [`ShellTool`][src-shell] | `tools::shell` | Spawn shell commands; capture stdout/stderr/exit_code. |
 | [`HttpTool`][src-http] | `tools::http` | Direct `reqwest` calls; JSON / form / binary bodies; GCP ADC bearer auth. |
 | [`DuckdbTool`][src-duckdb] | `tools::duckdb` | In-process DuckDB query execution; SELECT returns `{columns, rows, row_count}`; non-SELECT returns `{affected_rows}`. |

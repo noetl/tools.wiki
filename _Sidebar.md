@@ -6,6 +6,7 @@
 
 - [Tool kinds overview](tool-kinds-overview)
 - [Consumers](consumers)
+- [RhaiTool](Rhai-Tool)
 - [NatsTool](nats-tool)
 - [ProviderTool](Provider-Tool)
 - [SnowflakeTool](Snowflake-Tool)
