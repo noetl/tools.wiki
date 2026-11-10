@@ -74,10 +74,60 @@ The agent's tools are run by the **host**, not by this crate. The CLI runs each 
 | `tracing` spans use `.instrument()`, not a held `enter()` guard | wrong span attribution across `.await` |
 | prompt cache marks only the request copy, not stored history | breakpoints accumulating past the API's limit |
 
+## External agents and MCP servers (4.5, [noetl/tools#118](https://github.com/noetl/tools/pull/118))
+
+Status: in PR, not yet released.
+
+### `framework: remote`
+
+The step makes one call to an external agent and runs no model. `auth:` is refused on the step; the remote agent's credential goes under `remote.auth`.
+
+```yaml
+tool:
+  kind: agent
+  framework: remote
+  remote:
+    endpoint: https://peer.example      # base URL (noetl) / JSON-RPC URL (a2a)
+    protocol: noetl                     # noetl (default) | a2a
+    agent: site/ask                     # noetl only: the agent's playbook path
+    auth: { type: bearer, credential: peer_token }
+    timeout: 120                        # seconds, 1..=3600
+  input: { question: "why is it slow?" } # unset: {prompt} (noetl) / prompt (a2a)
+```
+
+| `protocol` | Wire |
+|---|---|
+| `noetl` | `POST {endpoint}/api/agents/send` `{agent, input}` → `202 {task_id}`, then poll `GET /api/agents/tasks/{id}` until `completed` / `failed` / `canceled`. noetl-server (`NOETL_AGENT_ENDPOINT`) and `noetl serve` both answer this. |
+| `a2a` | JSON-RPC `message/send` with one text part. A `Message` is final; a `Task` is polled with `tasks/get`. `input-required` / `auth-required` count as failed. No streaming and no push notifications. |
+
+Result: `{status, protocol, endpoint, agent, task_id, result, text, framework: "remote"}`. Any status other than `completed` fails the step.
+
+### Tool sources on `framework: claude`
+
+```yaml
+mcp_servers:
+  - { name: graph, endpoint: https://h/mcp, auth: { type: bearer, credential: g }, tools: [graph.node] }
+agents:
+  - { name: peer_ask, endpoint: https://peer.example, agent: site/ask }
+```
+
+`AgentSession::start` lists each MCP server's tools. `tools:` is an optional allowlist; the names the model sees are `<server>__<tool>`, cleaned to `[A-Za-z0-9_-]{1,64}`. It also reads each NoETL agent's card, whose `description` and `inputSchema` are offered to the model. The session answers these calls itself with `run_source_tool`, which returns `None` for a call that belongs to the host. Failures go back to the model as `is_error` tool results. The final value gains `source_tool_calls`.
+
+### Registry `AgentTool`
+
+The registry `AgentTool` now runs the whole loop, answering source-bound calls itself. A playbook-bound `tools:` entry still needs the CLI host and is refused before the first model call. `AgentTool::for_shared_pool()` also refuses `framework: claude-code`.
+
+| Guard | Prevents |
+|---|---|
+| Binding keys `mcp_server` / `mcp_tool` / `remote_agent` are reserved in `tools:` | a playbook forging a binding the session would run |
+| Duplicate tool names across `tools:` / `mcp_servers:` / `agents:` refused | the model's call going to the wrong implementation |
+| Remote agent client follows no redirects | a remote agent bouncing the credential header to another host |
+| Playbook-bound tools refused on the registry path up front | a half-run agent on a host that cannot run sub-playbooks |
+
 ## Consumers
 
-- **noetl CLI ≥ 5.1.0** (`--runtime local`) drives `AgentSession` from `PlaybookRunner` and runs each tool's `playbook:` binding as a sub-playbook. See the [cli wiki: kind: agent](https://github.com/noetl/cli/wiki/agent-steps).
-- **worker / server:** not wired. The server rejects `agent` at registration (ai-meta#256).
+- **noetl CLI ≥ 5.1.0** (`--runtime local`) drives `AgentSession` from `PlaybookRunner` and runs each tool's `playbook:` binding as a sub-playbook. See the [cli wiki: kind: agent](https://github.com/noetl/cli/wiki/agent-steps). With 4.5 ([noetl/cli#107](https://github.com/noetl/cli/pull/107)) it calls `run_source_tool` first.
+- **worker:** `NOETL_WORKER_AGENT_TOOL=true` registers `AgentTool::for_shared_pool()` ([noetl/worker PR for ai-meta#330](https://github.com/noetl/ai-meta/issues/330)). The server admits the kind behind `NOETL_TOOL_KIND_AGENT`.
 
 ## Related
 

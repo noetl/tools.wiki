@@ -160,6 +160,28 @@ result.
 
 ---
 
+## Auth, headers, provider-error policy (4.5, [noetl/tools#118](https://github.com/noetl/tools/pull/118))
+
+Status: in PR, not yet released.
+
+```yaml
+tool:
+  kind: mcp
+  endpoint: https://h/mcp
+  tool: graph.node
+  auth: { type: bearer, credential: ehgraph_mcp }   # ToolConfig.auth: bearer | basic | api_key | gcp_adc
+  headers: { X-Tenant: acme }                       # literal; rendered with the config
+  on_provider_error: fail                           # fail | continue (default)
+```
+
+- The `auth:` header and the `headers:` values are sent on every request of the call (initialize, the method, and the GET for `health`). They are marked sensitive, never logged, and never echoed. The result carries only `sent_headers`, the header names. A header that renders empty is dropped, so the server reports the missing credential.
+- `content-type`, `accept`, `mcp-session-id`, `content-length` and `host` belong to the tool and are refused in `headers:`.
+- `on_provider_error: fail` turns a transport, JSON-RPC or envelope failure, or a `tools/call` result with `isError: true`, into a failed step. Any value other than `fail` / `continue` is a configuration error.
+- `health` keeps a mount prefix: `…/ehgraph/noetl-cluster/mcp` probes `…/ehgraph/noetl-cluster/healthz`.
+- **`McpClient`** (public): `new(endpoint, headers, timeout)`, `initialize`, `request`, `list_tools` (follows `nextCursor`), `call_tool → (text, result, is_error)`. The agent's `mcp_servers:` sources use it. `request_headers()` builds the header map from `headers:` + `auth:`.
+
+This is the auth path the worker's `WorkerMcpTool` used to implement. The worker now delegates to this crate, and so does the CLI local runtime.
+
 ## Observability
 
 - Tracing span `mcp.op` with attributes `method`, `server`, `execution_id`.
