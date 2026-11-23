@@ -38,3 +38,30 @@ yet; defer them with `"{{ '{{ prep.x }}' }}"`.
 
 An `auth:` block on a pipeline task (e.g. `http` with `type: gcp_adc`) is
 applied like on a single-tool step (before the fix it was silently dropped).
+
+## Per-step cost and the shared HTTP client
+
+A rhai step with no HTTP call costs about the script's own time: **0.8 ms**
+for `code: "0"` on the local runtime, against **237 ms** before the fix
+([noetl/tools#123](https://github.com/noetl/tools/pull/123), measured
+2026-11-22, Apple M1 Max, CLI 6.4.1, p50 n=10).
+
+The old cost was not rhai. `RhaiTool::new()` built a `reqwest::Client`, and
+`execute()` built a second `RhaiTool`. When reqwest's native-roots feature is
+on (it is in the CLI binary), each build loads the OS root store, ~120–130 ms
+on macOS. The local runtime builds a `RhaiTool` per step.
+
+Now:
+
+- `crate::http_client::shared()` holds one process-wide default client, built
+  on first use. `ScriptTool`, `PythonTool` and `TransferTool` use it too.
+- The rhai `http_*` functions fetch it **when called**, so the first HTTP
+  call in a process pays the one-time build and later calls do not.
+- `execute()` reuses the instance's `GcpAuth`, so the token cache survives.
+
+⚠ **Guards — do not delete as noise.** `rhai::tests::rhai_tool_never_builds_its_own_http_client`
+fails if non-test `rhai.rs` contains `Client::new(` or `Client::builder(`.
+`http_client::tests::shared_client_is_built_once` fails if `shared()` builds
+more than once. Both are deliberately *not* timing tests: in this crate's own
+test build `Client::new()` is fast, so a timing assertion passed with the
+defect present. See [noetl/ai-meta#594](https://github.com/noetl/ai-meta/issues/594).
