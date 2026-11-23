@@ -51,7 +51,7 @@ The old cost was not rhai. `RhaiTool::new()` built a `reqwest::Client`, and
 on (it is in the CLI binary), each build loads the OS root store, ~120–130 ms
 on macOS. The local runtime builds a `RhaiTool` per step.
 
-Now:
+With #123 (open, not yet released, as of 2026-11-22):
 
 - `crate::http_client::shared()` holds one process-wide default client, built
   on first use. `ScriptTool`, `PythonTool` and `TransferTool` use it too.
