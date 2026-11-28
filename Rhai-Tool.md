@@ -51,7 +51,7 @@ The old cost was not rhai. `RhaiTool::new()` built a `reqwest::Client`, and
 on (it is in the CLI binary), each build loads the OS root store, ~120–130 ms
 on macOS. The local runtime builds a `RhaiTool` per step.
 
-With #123 (open, not yet released, as of 2026-11-22):
+Since noetl-tools v4.7.2 (#123, released 2026-11-28):
 
 - `crate::http_client::shared()` holds one process-wide default client, built
   on first use. `ScriptTool`, `PythonTool` and `TransferTool` use it too.
